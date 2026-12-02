@@ -23,22 +23,54 @@ history in a central ActivityWatch dashboard.
 ## Architecture
 
 ```mermaid
-flowchart TD
-    D["Windows / macOS / Linux"] --> S["Syncthing peers"]
-    A["Android"] --> S
-    S <-->|"Encrypted file transfer"| ST["Syncthing sidecar"]
-    ST <--> F[("Sync PVC")]
-    F <--> AS["aw-sync every 300 seconds"]
-    AS <-->|"Local REST API"| AW["ActivityWatch Rust server"]
-    AW <--> DB[("SQLite data PVC")]
-    ST <--> C[("Syncthing identity/config PVC")]
-    UI["Authenticated dashboard HTTPS"] --> AW
-    GUI["Authenticated pairing HTTPS"] --> ST
+flowchart TB
+    subgraph DEV["One person's devices"]
+        direction LR
+        W["Windows PC<br/>ActivityWatch + Syncthing"]
+        A["Android phone<br/>ActivityWatch + Syncthing"]
+        L["Linux / macOS<br/>ActivityWatch + Syncthing"]
+    end
+    B["User's web browser"]
+    subgraph K8S["Kubernetes — one Helm release per person"]
+        direction TB
+        GI["Pairing GUI<br/>activitywatch-sync.example.com<br/>HTTPS + native login"]
+        DI["Dashboard / API<br/>activitywatch.example.com<br/>HTTPS + external authentication"]
+        P["Peer service<br/>TCP / UDP 22000"]
+        subgraph POD["Single StatefulSet pod"]
+            ST["Syncthing<br/>Approve devices and share folder"]
+            SY["aw-sync<br/>Periodic import — default 5 min"]
+            AW["ActivityWatch Rust server<br/>Web UI + REST API"]
+        end
+        subgraph STORAGE["Persistent storage"]
+            direction LR
+            SC[("Syncthing PVC<br/>Identity, keys and pairing")]
+            EX[("Sync PVC<br/>Device exchange files")]
+            DB[("Data PVC<br/>Central SQLite activity history")]
+        end
+        GI -->|Manage devices| ST
+        DI --> AW
+        P <--> ST
+        ST <--> SC
+        ST <--> EX
+        EX <--> SY
+        SY <-->|Local REST API| AW
+        AW <--> DB
+    end
+    W <-->|Encrypted sync| P
+    A -->|Activity export| P
+    L <-->|Encrypted sync| P
+    B -->|Pair and approve| GI
+    B -->|View combined activity| DI
 ```
 
 One StatefulSet pod hosts the server and optional sidecars. Each device keeps its
 own local activity database. The central server imports device-specific buckets
 from exchange files; it does not mount or synchronise the live SQLite database.
+
+Multiple people can use the same Kubernetes cluster, but each person needs an
+isolated Helm release, separate storage, hostnames and trusted device set.
+See the [architecture guide](docs/architecture.md) for pairing sequence and
+multi-person deployment diagrams.
 
 ## Quick start
 
@@ -93,6 +125,7 @@ also be supplied. Backups and retention are the operator's responsibility.
 
 | Guide | Covers |
 | --- | --- |
+| [Architecture](docs/architecture.md) | End-to-end data flow, browser pairing and multi-person isolation |
 | [Deployment](docs/deployment.md) | Installation, both ingresses, secrets, peer connectivity and upgrades |
 | [Device setup](docs/devices.md) | Windows, macOS, Linux and Android pairing and sync |
 | [Configuration](docs/configuration.md) | All Helm values, defaults and deployment examples |
