@@ -32,6 +32,14 @@ class ChartTests(unittest.TestCase):
         self.assertNotIn("kind: Ingress", text)
         self.assertNotIn("type: LoadBalancer", text)
 
+    def test_oci_artifact_names(self):
+        chart = helm("show", "chart", CHART)
+        self.assertEqual(chart.returncode, 0, chart.stderr)
+        self.assertIn("name: helm\n", chart.stdout)
+        text = self.render()
+        self.assertIn("ghcr.io/agile-north/activitywatch/server:", text)
+        self.assertIn("name: test-activitywatch\n", text)
+
     def test_optional_components(self):
         text = self.render("--set", "sync.enabled=false,syncthing.enabled=false")
         self.assertNotIn("name: aw-sync", text)

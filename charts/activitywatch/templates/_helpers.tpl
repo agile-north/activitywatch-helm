@@ -1,5 +1,5 @@
 {{- define "activitywatch.name" -}}
-{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
+{{- default "activitywatch" .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 {{- define "activitywatch.fullname" -}}
 {{- printf "%s-%s" .Release.Name (include "activitywatch.name" .) | trunc 48 | trimSuffix "-" -}}

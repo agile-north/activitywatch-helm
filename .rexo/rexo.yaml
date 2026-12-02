@@ -38,12 +38,12 @@ artifacts:
   - type: docker
     name: server
     settings:
-      image: ghcr.io/agile-north/activitywatch-helm/server
+      image: ghcr.io/agile-north/activitywatch/server
       dockerfile: docker/Dockerfile
       context: docker
   - type: helm-oci
-    name: activitywatch
+    name: helm
     settings:
       chartPath: charts/activitywatch
       target:
-        oci: oci://ghcr.io/agile-north/activitywatch-helm
+        oci: oci://ghcr.io/agile-north/activitywatch

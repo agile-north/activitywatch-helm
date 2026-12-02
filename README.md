@@ -6,7 +6,9 @@ A single-user, self-hosted central ActivityWatch dashboard on Kubernetes. A Rust
 
 Once the first release is published:
 
-    helm upgrade --install aw oci://ghcr.io/agile-north/activitywatch-helm/activitywatch --version <release-version> -n activitywatch --create-namespace
+    helm upgrade --install aw oci://ghcr.io/agile-north/activitywatch/helm --version <release-version> -n activitywatch --create-namespace
+
+The OCI chart is named `helm` to publish under `ghcr.io/agile-north/activitywatch/helm`; Kubernetes resource names retain the `activitywatch` suffix. The server image is `ghcr.io/agile-north/activitywatch/server`.
 
 The chart and server image are released together with GitVersion SemVer; Helm appVersion is set by Rexo and selects the corresponding server image. For a source checkout, build and push your own image and override image.repository and image.tag.
 

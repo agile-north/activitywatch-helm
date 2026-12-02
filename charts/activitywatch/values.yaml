@@ -1,6 +1,6 @@
 nameOverride: ""
 image:
-  repository: ghcr.io/agile-north/activitywatch-helm/server
+  repository: ghcr.io/agile-north/activitywatch/server
   tag: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
