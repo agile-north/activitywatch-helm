@@ -1,0 +1,9 @@
+# Claims must already exist in the release namespace and allow UID/GID 10001
+# to write. Do not use one claim for the database and exchange directory.
+persistence:
+  data:
+    existingClaim: my-activitywatch-data
+  sync:
+    existingClaim: my-activitywatch-sync
+  syncthing:
+    existingClaim: my-activitywatch-syncthing

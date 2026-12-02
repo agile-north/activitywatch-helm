@@ -1,0 +1,37 @@
+name: release
+on:
+  pull_request:
+  push:
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: write
+  checks: write
+  packages: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: gittools/actions/gitversion/setup@v3
+        with:
+          versionSpec: '6.x'
+      - name: Compute version
+        id: gitversion
+        uses: gittools/actions/gitversion/execute@v3
+      - name: Install Rexo
+        run: dotnet tool install --global Rexo.Cli --version 0.3.19
+      - name: Run Rexo
+        env:
+          GITVERSION_SEMVER: ${{ steps.gitversion.outputs.semVer }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PUBLISH_ENABLED: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'alpha' || startsWith(github.ref_name, 'alpha-') || github.ref_name == 'beta' || startsWith(github.ref_name, 'beta-') || github.ref_name == 'edge' || startsWith(github.ref_name, 'edge-')) && github.ref_type == 'branch' }}
+        run: rx --non-interactive release --push="$PUBLISH_ENABLED"

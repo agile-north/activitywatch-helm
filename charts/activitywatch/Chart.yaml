@@ -1,0 +1,11 @@
+apiVersion: v2
+name: helm
+description: Central ActivityWatch dashboard and cross-device synchronisation
+type: application
+version: 0.1.0
+appVersion: "0.1.0-local"
+home: https://github.com/agile-north/activitywatch-helm
+sources:
+  - https://github.com/ActivityWatch/aw-server-rust
+  - https://github.com/agile-north/activitywatch-helm
+keywords: [activitywatch, syncthing, time-tracking]

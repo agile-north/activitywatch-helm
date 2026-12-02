@@ -1,0 +1,33 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "activitywatch.fullname" . }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "activitywatch.selector" . | nindent 6 }}
+  policyTypes: [Ingress]
+  {{- if or .Values.networkPolicy.apiPeers .Values.syncthing.enabled }}
+  ingress:
+    {{- if .Values.networkPolicy.apiPeers }}
+    - from:
+        {{- toYaml .Values.networkPolicy.apiPeers | nindent 8 }}
+      ports:
+        - {port: 5600, protocol: TCP}
+    {{- end }}
+    {{- if and .Values.syncthing.enabled .Values.syncthing.ingress.enabled .Values.networkPolicy.guiPeers }}
+    - from:
+        {{- toYaml .Values.networkPolicy.guiPeers | nindent 8 }}
+      ports:
+        - {port: 8384, protocol: TCP}
+    {{- end }}
+    {{- if .Values.syncthing.enabled }}
+    - ports:
+        - {port: 22000, protocol: TCP}
+        - {port: 22000, protocol: UDP}
+    {{- end }}
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- end }}

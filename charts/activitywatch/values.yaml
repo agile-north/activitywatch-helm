@@ -1,0 +1,71 @@
+nameOverride: ""
+image:
+  repository: ghcr.io/agile-north/activitywatch/server
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+sync:
+  enabled: true
+  intervalSeconds: 300
+syncthing:
+  enabled: true
+  image: syncthing/syncthing:2.1.7
+  bootstrapImage: python:3.13-alpine
+  gui:
+    # Required for remote GUI access; Secret keys must contain nonempty values.
+    existingSecret: ""
+    usernameKey: username
+    passwordKey: password
+  ingress:
+    enabled: false
+    className: nginx
+    host: ""
+    tlsSecretName: ""
+    annotations: {}
+  # Optional direct TCP address displayed in installation notes.
+  deviceAddress: ""
+  service:
+    type: ClusterIP
+    annotations: {}
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+persistence:
+  data:
+    size: 10Gi
+    storageClass: ""
+    existingClaim: ""
+  sync:
+    size: 10Gi
+    storageClass: ""
+    existingClaim: ""
+  syncthing:
+    size: 2Gi
+    storageClass: ""
+    existingClaim: ""
+service:
+  annotations: {}
+ingress:
+  enabled: false
+  className: nginx
+  host: ""
+  tlsSecretName: ""
+  annotations: {}
+  # Acknowledge only after configuring an authenticated reverse proxy.
+  authConfigured: false
+networkPolicy:
+  enabled: true
+  # Explicit ingress-controller or trusted client peers for API port 5600.
+  # Empty means no ordinary network access to the API; port-forward locally.
+  apiPeers: []
+  # Allow only trusted ingress-controller peers to reach the Syncthing GUI.
+  guiPeers: []
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {memory: 1Gi}
+syncResources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {memory: 512Mi}
+nodeSelector: {}
+tolerations: []
+affinity: {}

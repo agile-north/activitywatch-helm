@@ -1,0 +1,185 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "activitywatch.fullname" . }}
+spec:
+  serviceName: {{ include "activitywatch.fullname" . }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "activitywatch.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "activitywatch.selector" . | nindent 8 }}
+      {{- if .Values.syncthing.enabled }}
+      annotations:
+        checksum/syncthing-bootstrap: {{ include (print $.Template.BasePath "/syncthing-bootstrap.yaml") . | sha256sum }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.syncthing.enabled }}
+      initContainers:
+        - name: syncthing-generate
+          image: {{ .Values.syncthing.image | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              umask 077
+              {{- if .Values.syncthing.gui.existingSecret }}
+              username="$(cat /credentials/username)"
+              password="$(cat /credentials/password)"
+              test -n "$username" && test -n "$password"
+              printf '%s\n' "$password" | syncthing generate --no-port-probing --gui-user "$username" --gui-password -
+              {{- else }}
+              if [ ! -s /var/syncthing/config/config.xml ]; then
+                syncthing generate --no-port-probing
+              fi
+              {{- end }}
+          env:
+            - {name: HOME, value: /var/syncthing}
+            - {name: STHOMEDIR, value: /var/syncthing/config}
+            - {name: STGUIADDRESS, value: "127.0.0.1:8384"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: syncthing, mountPath: /var/syncthing}
+            {{- if .Values.syncthing.gui.existingSecret }}
+            - {name: gui-credentials, mountPath: /credentials, readOnly: true}
+            {{- end }}
+        - name: syncthing-bootstrap
+          image: {{ .Values.syncthing.bootstrapImage | quote }}
+          command: ["python3", "/bootstrap/configure.py", "/var/syncthing/config/config.xml"]
+          {{- if .Values.syncthing.gui.existingSecret }}
+          args: ["--require-auth"]
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: syncthing, mountPath: /var/syncthing}
+            - {name: syncthing-bootstrap, mountPath: /bootstrap, readOnly: true}
+      {{- end }}
+      containers:
+        - name: server
+          image: {{ include "activitywatch.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["aw-server-rust"]
+          args: ["--host", "0.0.0.0"]
+          ports:
+            - {name: http, containerPort: 5600}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          startupProbe:
+            httpGet: {path: /api/0/info, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /api/0/info, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /home/aw/.local/share/activitywatch}
+        {{- if .Values.sync.enabled }}
+        - name: aw-sync
+          image: {{ include "activitywatch.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              until curl -fsS http://127.0.0.1:5600/api/0/info >/dev/null; do sleep 5; done
+              while true; do
+                aw-sync sync || { echo "ActivityWatch sync failed" >&2; exit 1; }
+                sleep "$SYNC_INTERVAL"
+              done
+          env:
+            - {name: AW_SYNC_DIR, value: /sync}
+            - name: SYNC_INTERVAL
+              value: {{ .Values.sync.intervalSeconds | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml .Values.syncResources | nindent 12 }}
+          volumeMounts:
+            - {name: sync, mountPath: /sync}
+            - {name: sync-state, mountPath: /home/aw/.local/share/activitywatch}
+        {{- end }}
+        {{- if .Values.syncthing.enabled }}
+        - name: syncthing
+          image: {{ .Values.syncthing.image | quote }}
+          env:
+            - {name: PUID, value: "10001"}
+            - {name: PGID, value: "10001"}
+            - {name: STGUIADDRESS, value: {{ ternary "0.0.0.0:8384" "127.0.0.1:8384" .Values.syncthing.ingress.enabled | quote }}}
+          ports:
+            - {name: gui, containerPort: 8384, protocol: TCP}
+            - {name: sync-tcp, containerPort: 22000, protocol: TCP}
+            - {name: sync-udp, containerPort: 22000, protocol: UDP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml .Values.syncthing.resources | nindent 12 }}
+          volumeMounts:
+            - {name: syncthing, mountPath: /var/syncthing}
+            - {name: sync, mountPath: /sync}
+        {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" (include "activitywatch.fullname" .)) .Values.persistence.data.existingClaim }}
+        {{- if or .Values.sync.enabled .Values.syncthing.enabled }}
+        - name: sync
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-sync" (include "activitywatch.fullname" .)) .Values.persistence.sync.existingClaim }}
+        {{- end }}
+        {{- if .Values.sync.enabled }}
+        - name: sync-state
+          emptyDir: {}
+        {{- end }}
+        {{- if .Values.syncthing.enabled }}
+        - name: syncthing-bootstrap
+          configMap:
+            name: {{ include "activitywatch.fullname" . }}-sync-bootstrap
+        {{- if .Values.syncthing.gui.existingSecret }}
+        - name: gui-credentials
+          secret:
+            secretName: {{ .Values.syncthing.gui.existingSecret | quote }}
+            items:
+              - {key: {{ .Values.syncthing.gui.usernameKey | quote }}, path: username}
+              - {key: {{ .Values.syncthing.gui.passwordKey | quote }}, path: password}
+        {{- end }}
+        - name: syncthing
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-syncthing" (include "activitywatch.fullname" .)) .Values.persistence.syncthing.existingClaim }}
+        {{- end }}
