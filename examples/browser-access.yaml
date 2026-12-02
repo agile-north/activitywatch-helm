@@ -1,0 +1,40 @@
+# Example only. Replace DNS names, TLS Secret names and selectors.
+# Configure real authentication for every dashboard path before setting
+# ingress.authConfigured to true. The chart rejects this example as-is
+# deliberately rather than expose an unauthenticated dashboard.
+ingress:
+  enabled: true
+  className: nginx
+  host: activitywatch.example.com
+  tlsSecretName: activitywatch-tls
+  authConfigured: false
+  annotations: {} # Add controller-specific authentication settings.
+
+syncthing:
+  gui:
+    existingSecret: aw-sync-gui # Existing Secret; keys username/password.
+  ingress:
+    enabled: true
+    className: nginx
+    host: activitywatch-sync.example.com
+    tlsSecretName: activitywatch-sync-tls
+  service:
+    type: LoadBalancer # Optional; use ClusterIP for private/relay-based transfer.
+  deviceAddress: tcp://sync-peer.example.com:22000 # Informational only.
+
+networkPolicy:
+  enabled: true
+  apiPeers:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: controller
+  guiPeers:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: controller
