@@ -1,0 +1,10 @@
+ActivityWatch (private by default):
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "activitywatch.fullname" . }} 5600:5600
+  http://localhost:5600
+{{- if .Values.syncthing.enabled }}
+Configure Syncthing locally:
+  kubectl -n {{ .Release.Namespace }} port-forward pod/{{ include "activitywatch.fullname" . }}-0 8384:8384
+  http://localhost:8384
+Add your ActivityWatchSync folder at /sync and pair your trusted devices.
+{{- end }}
+Do not expose the API or Syncthing GUI without authentication.

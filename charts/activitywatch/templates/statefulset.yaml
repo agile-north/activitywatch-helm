@@ -1,0 +1,126 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "activitywatch.fullname" . }}
+spec:
+  serviceName: {{ include "activitywatch.fullname" . }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "activitywatch.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "activitywatch.selector" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: server
+          image: {{ include "activitywatch.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["aw-server-rust"]
+          args: ["--host", "0.0.0.0"]
+          ports:
+            - {name: http, containerPort: 5600}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          startupProbe:
+            httpGet: {path: /api/0/info, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /api/0/info, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /home/aw/.local/share/activitywatch}
+        {{- if .Values.sync.enabled }}
+        - name: aw-sync
+          image: {{ include "activitywatch.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              until curl -fsS http://127.0.0.1:5600/api/0/info >/dev/null; do sleep 5; done
+              while true; do
+                aw-sync sync || { echo "ActivityWatch sync failed" >&2; exit 1; }
+                sleep "$SYNC_INTERVAL"
+              done
+          env:
+            - {name: AW_SYNC_DIR, value: /sync}
+            - name: SYNC_INTERVAL
+              value: {{ .Values.sync.intervalSeconds | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml .Values.syncResources | nindent 12 }}
+          volumeMounts:
+            - {name: sync, mountPath: /sync}
+            - {name: sync-state, mountPath: /home/aw/.local/share/activitywatch}
+        {{- end }}
+        {{- if .Values.syncthing.enabled }}
+        - name: syncthing
+          image: {{ .Values.syncthing.image | quote }}
+          env:
+            - {name: PUID, value: "10001"}
+            - {name: PGID, value: "10001"}
+            - {name: STGUIADDRESS, value: "127.0.0.1:8384"}
+          ports:
+            - {name: sync-tcp, containerPort: 22000, protocol: TCP}
+            - {name: sync-udp, containerPort: 22000, protocol: UDP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml .Values.syncthing.resources | nindent 12 }}
+          volumeMounts:
+            - {name: syncthing, mountPath: /var/syncthing}
+            - {name: sync, mountPath: /sync}
+        {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" (include "activitywatch.fullname" .)) .Values.persistence.data.existingClaim }}
+        {{- if or .Values.sync.enabled .Values.syncthing.enabled }}
+        - name: sync
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-sync" (include "activitywatch.fullname" .)) .Values.persistence.sync.existingClaim }}
+        {{- end }}
+        {{- if .Values.sync.enabled }}
+        - name: sync-state
+          emptyDir: {}
+        {{- end }}
+        {{- if .Values.syncthing.enabled }}
+        - name: syncthing
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-syncthing" (include "activitywatch.fullname" .)) .Values.persistence.syncthing.existingClaim }}
+        {{- end }}

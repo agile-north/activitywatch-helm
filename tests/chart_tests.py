@@ -1,0 +1,94 @@
+"""Render/lint the chart and publish real JUnit results for Rexo."""
+import subprocess
+import sys
+import time
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+CHART = "charts/activitywatch"
+
+
+def helm(*args):
+    return subprocess.run(["helm", *args], text=True, capture_output=True)
+
+
+class ChartTests(unittest.TestCase):
+    def render(self, *args):
+        r = helm("template", "test", CHART, *args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_lint(self):
+        r = helm("lint", CHART, "--strict")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_defaults(self):
+        text = self.render()
+        for expected in ("kind: StatefulSet", "replicas: 1", "name: aw-sync",
+                         "name: syncthing", "kind: NetworkPolicy", "aw-sync sync",
+                         "127.0.0.1:8384", "kind: PersistentVolumeClaim"):
+            self.assertIn(expected, text)
+        self.assertNotIn("kind: Ingress", text)
+        self.assertNotIn("type: LoadBalancer", text)
+
+    def test_optional_components(self):
+        text = self.render("--set", "sync.enabled=false,syncthing.enabled=false")
+        self.assertNotIn("name: aw-sync", text)
+        self.assertNotIn("name: syncthing", text)
+        self.assertEqual(text.count("kind: PersistentVolumeClaim"), 1)
+
+    def test_unauthenticated_ingress_rejected(self):
+        r = helm("template", "test", CHART, "--set", "ingress.enabled=true")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("authenticated reverse proxy", r.stderr)
+
+    def test_authenticated_ingress(self):
+        text = self.render("--set", "ingress.enabled=true,ingress.authConfigured=true,"
+                           "ingress.host=aw.example.org,ingress.tlsSecretName=aw-tls")
+        self.assertIn("kind: Ingress", text)
+        self.assertIn("aw-tls", text)
+
+    def test_external_claims_and_image_override(self):
+        text = self.render("--set", "persistence.data.existingClaim=existing-data,image.tag=custom")
+        self.assertIn("claimName: existing-data", text)
+        self.assertIn("/server:custom", text)
+        self.assertEqual(text.count("kind: PersistentVolumeClaim"), 2)
+
+
+class JUnitResult(unittest.TextTestResult):
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.cases = []
+
+    def startTest(self, test):
+        super().startTest(test)
+        self.started = time.monotonic()
+        self.case = ET.Element("testcase", classname=test.__class__.__name__,
+                               name=test._testMethodName)
+        self.cases.append(self.case)
+
+    def stopTest(self, test):
+        self.case.set("time", f"{time.monotonic() - self.started:.3f}")
+        super().stopTest(test)
+
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        ET.SubElement(self.case, "failure").text = self.failures[-1][1]
+
+    def addError(self, test, err):
+        super().addError(test, err)
+        ET.SubElement(self.case, "error").text = self.errors[-1][1]
+
+
+if __name__ == "__main__":
+    output = Path(sys.argv[1])
+    output.mkdir(parents=True, exist_ok=True)
+    result = unittest.TextTestRunner(resultclass=JUnitResult, verbosity=2).run(
+        unittest.defaultTestLoader.loadTestsFromTestCase(ChartTests))
+    suite = ET.Element("testsuite", name="activitywatch-chart",
+                       tests=str(result.testsRun), failures=str(len(result.failures)),
+                       errors=str(len(result.errors)))
+    suite.extend(result.cases)
+    ET.ElementTree(suite).write(output / "chart.xml", encoding="utf-8", xml_declaration=True)
+    sys.exit(not result.wasSuccessful())

@@ -1,0 +1,20 @@
+{{- $root := . -}}
+{{- range $name, $cfg := .Values.persistence }}
+{{- if and (not $cfg.existingClaim) (or (eq $name "data") (and (eq $name "sync") (or $root.Values.sync.enabled $root.Values.syncthing.enabled)) (and (eq $name "syncthing") $root.Values.syncthing.enabled)) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "activitywatch.fullname" $root }}-{{ $name }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if $cfg.storageClass }}
+  storageClassName: {{ $cfg.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $cfg.size | quote }}
+{{- end }}
+{{- end }}

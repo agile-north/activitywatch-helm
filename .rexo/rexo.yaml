@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/agile-north/rexo/schema/v1.0/rexo.schema.json
+$schema: https://raw.githubusercontent.com/agile-north/rexo/schema/v1.0/rexo.schema.json
+schemaVersion: "1.0"
+name: activitywatch-helm
+extends:
+  - embedded:standard
+  - embedded:github-tests
+  - embedded:github-release
+versioning:
+  provider: env
+  fallback: 0.1.0-local
+  settings:
+    variable: GITVERSION_SEMVER
+outputs:
+  root: artifacts
+  manifests:
+    emit: true
+  tests:
+    results: ~/test-results
+vars:
+  githubTests:
+    paths: "{{outputs.tests.results}}/**/*.xml"
+    format: junit
+    missingReports: fail
+    uploadArtifact: false
+    checkName: ActivityWatch chart tests
+runtime:
+  push:
+    noPushInPullRequest: true
+    branches: [main, alpha, alpha-*, beta, beta-*, edge, edge-*]
+commands:
+  test:
+    merge: prepend
+    steps:
+      - id: chart-tests
+        run: python3 tests/chart_tests.py "{{outputs.tests.results}}"
+artifacts:
+  - type: docker
+    name: server
+    settings:
+      image: ghcr.io/agile-north/activitywatch-helm/server
+      dockerfile: docker/Dockerfile
+      context: docker
+  - type: helm-oci
+    name: activitywatch
+    settings:
+      chartPath: charts/activitywatch
+      target:
+        oci: oci://ghcr.io/agile-north/activitywatch-helm
