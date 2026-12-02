@@ -1,0 +1,9 @@
+{{- if .Values.syncthing.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "activitywatch.fullname" . }}-sync-bootstrap
+data:
+  configure.py: |
+    {{- .Files.Get "files/configure_syncthing.py" | nindent 4 }}
+{{- end }}

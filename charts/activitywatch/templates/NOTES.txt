@@ -1,10 +1,23 @@
-ActivityWatch (private by default):
+ActivityWatch:
+{{- if .Values.ingress.enabled }}
+  https://{{ .Values.ingress.host }}
+{{- else }}
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "activitywatch.fullname" . }} 5600:5600
   http://localhost:5600
+{{- end }}
 {{- if .Values.syncthing.enabled }}
-Configure Syncthing locally:
+Pair devices using Syncthing:
+{{- if .Values.syncthing.ingress.enabled }}
+  https://{{ .Values.syncthing.ingress.host }}
+  Sign in with the configured GUI Secret credentials.
+{{- else }}
   kubectl -n {{ .Release.Namespace }} port-forward pod/{{ include "activitywatch.fullname" . }}-0 8384:8384
   http://localhost:8384
-Add your ActivityWatchSync folder at /sync and pair your trusted devices.
 {{- end }}
-Do not expose the API or Syncthing GUI without authentication.
+The ActivityWatchSync folder (ID: activitywatch, path: /sync) is already provisioned.
+Approve only trusted devices and share this folder with them.
+{{- if .Values.syncthing.deviceAddress }}
+Direct device endpoint: {{ .Values.syncthing.deviceAddress }}
+{{- end }}
+{{- end }}
+Never expose the raw ActivityWatch API or an unauthenticated Syncthing GUI.

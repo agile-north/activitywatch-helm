@@ -12,6 +12,10 @@ spec:
     metadata:
       labels:
         {{- include "activitywatch.selector" . | nindent 8 }}
+      {{- if .Values.syncthing.enabled }}
+      annotations:
+        checksum/syncthing-bootstrap: {{ include (print $.Template.BasePath "/syncthing-bootstrap.yaml") . | sha256sum }}
+      {{- end }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -36,6 +40,49 @@ spec:
       {{- with .Values.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.syncthing.enabled }}
+      initContainers:
+        - name: syncthing-generate
+          image: {{ .Values.syncthing.image | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              umask 077
+              {{- if .Values.syncthing.gui.existingSecret }}
+              username="$(cat /credentials/username)"
+              password="$(cat /credentials/password)"
+              test -n "$username" && test -n "$password"
+              printf '%s\n' "$password" | syncthing generate --no-port-probing --gui-user "$username" --gui-password -
+              {{- else }}
+              if [ ! -s /var/syncthing/config/config.xml ]; then
+                syncthing generate --no-port-probing
+              fi
+              {{- end }}
+          env:
+            - {name: HOME, value: /var/syncthing}
+            - {name: STHOMEDIR, value: /var/syncthing/config}
+            - {name: STGUIADDRESS, value: "127.0.0.1:8384"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: syncthing, mountPath: /var/syncthing}
+            {{- if .Values.syncthing.gui.existingSecret }}
+            - {name: gui-credentials, mountPath: /credentials, readOnly: true}
+            {{- end }}
+        - name: syncthing-bootstrap
+          image: {{ .Values.syncthing.bootstrapImage | quote }}
+          command: ["python3", "/bootstrap/configure.py", "/var/syncthing/config/config.xml"]
+          {{- if .Values.syncthing.gui.existingSecret }}
+          args: ["--require-auth"]
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: syncthing, mountPath: /var/syncthing}
+            - {name: syncthing-bootstrap, mountPath: /bootstrap, readOnly: true}
       {{- end }}
       containers:
         - name: server
@@ -93,8 +140,9 @@ spec:
           env:
             - {name: PUID, value: "10001"}
             - {name: PGID, value: "10001"}
-            - {name: STGUIADDRESS, value: "127.0.0.1:8384"}
+            - {name: STGUIADDRESS, value: {{ ternary "0.0.0.0:8384" "127.0.0.1:8384" .Values.syncthing.ingress.enabled | quote }}}
           ports:
+            - {name: gui, containerPort: 8384, protocol: TCP}
             - {name: sync-tcp, containerPort: 22000, protocol: TCP}
             - {name: sync-udp, containerPort: 22000, protocol: UDP}
           securityContext:
@@ -120,6 +168,17 @@ spec:
           emptyDir: {}
         {{- end }}
         {{- if .Values.syncthing.enabled }}
+        - name: syncthing-bootstrap
+          configMap:
+            name: {{ include "activitywatch.fullname" . }}-sync-bootstrap
+        {{- if .Values.syncthing.gui.existingSecret }}
+        - name: gui-credentials
+          secret:
+            secretName: {{ .Values.syncthing.gui.existingSecret | quote }}
+            items:
+              - {key: {{ .Values.syncthing.gui.usernameKey | quote }}, path: username}
+              - {key: {{ .Values.syncthing.gui.passwordKey | quote }}, path: password}
+        {{- end }}
         - name: syncthing
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-syncthing" (include "activitywatch.fullname" .)) .Values.persistence.syncthing.existingClaim }}

@@ -1,4 +1,6 @@
 """Render/lint the chart and publish real JUnit results for Rexo."""
+import importlib.util
+import tempfile
 import subprocess
 import sys
 import time
@@ -39,6 +41,48 @@ class ChartTests(unittest.TestCase):
         text = self.render()
         self.assertIn("ghcr.io/agile-north/activitywatch/server:", text)
         self.assertIn("name: test-activitywatch\n", text)
+
+    def test_gui_ingress(self):
+        text = self.render("--set", "syncthing.ingress.enabled=true,"
+                           "syncthing.ingress.host=sync.example.org,"
+                           "syncthing.ingress.tlsSecretName=sync-tls,"
+                           "syncthing.gui.existingSecret=sync-login,"
+                           "networkPolicy.guiPeers[0].namespaceSelector.matchLabels.role=ingress")
+        for expected in ("host: \"sync.example.org\"", "sync-tls", "sync-login",
+                         "0.0.0.0:8384", "name: test-activitywatch-gui",
+                         "port: 8384", "name: syncthing-bootstrap"):
+            self.assertIn(expected, text)
+
+    def test_gui_ingress_missing_credentials(self):
+        r = helm("template", "test", CHART, "--set", "syncthing.ingress.enabled=true")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("existingSecret", r.stderr)
+
+    def test_gui_ingress_missing_peers(self):
+        r = helm("template", "test", CHART, "--set",
+                 "syncthing.ingress.enabled=true,syncthing.gui.existingSecret=login")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("guiPeers", r.stderr)
+
+    def test_bootstrap_idempotency(self):
+        spec = importlib.util.spec_from_file_location(
+            "bootstrap", Path(CHART) / "files/configure_syncthing.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config.xml"
+            config.write_text('<configuration><device id="existing-peer"/>'
+                              '<gui><user>admin</user><password>hash</password></gui>'
+                              '</configuration>')
+            module.configure(config, True)
+            saved = config.read_bytes()
+            module.configure(config, True)
+            self.assertEqual(saved, config.read_bytes())
+            root = ET.parse(config).getroot()
+            self.assertEqual(root.find("folder").get("path"), "/sync")
+            self.assertEqual(root.find("folder").get("id"), "activitywatch")
+            self.assertEqual(root.find("device").get("id"), "existing-peer")
+            self.assertEqual(root.find("gui/authMode").text, "static")
 
     def test_optional_components(self):
         text = self.render("--set", "sync.enabled=false,syncthing.enabled=false")

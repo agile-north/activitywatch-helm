@@ -16,6 +16,12 @@ spec:
       ports:
         - {port: 5600, protocol: TCP}
     {{- end }}
+    {{- if and .Values.syncthing.enabled .Values.syncthing.ingress.enabled .Values.networkPolicy.guiPeers }}
+    - from:
+        {{- toYaml .Values.networkPolicy.guiPeers | nindent 8 }}
+      ports:
+        - {port: 8384, protocol: TCP}
+    {{- end }}
     {{- if .Values.syncthing.enabled }}
     - ports:
         - {port: 22000, protocol: TCP}

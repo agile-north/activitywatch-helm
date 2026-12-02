@@ -1,0 +1,37 @@
+{{- if .Values.syncthing.ingress.enabled }}
+{{- if not .Values.syncthing.enabled }}
+{{- fail "syncthing.ingress.enabled requires syncthing.enabled" }}
+{{- end }}
+{{- $cfg := .Values.syncthing.ingress }}
+{{- $secret := required "syncthing GUI ingress requires syncthing.gui.existingSecret" .Values.syncthing.gui.existingSecret }}
+{{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.guiPeers) }}
+{{- fail "syncthing GUI ingress requires networkPolicy.guiPeers when NetworkPolicy is enabled" }}
+{{- end }}
+{{- if and .Values.ingress.enabled (eq .Values.ingress.host $cfg.host) }}
+{{- fail "ActivityWatch and Syncthing ingress must have distinct hosts" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "activitywatch.fullname" . }}-gui
+  {{- with $cfg.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ $cfg.className | quote }}
+  tls:
+    - hosts:
+        - {{ required "syncthing.ingress.host is required" $cfg.host | quote }}
+      secretName: {{ required "syncthing.ingress.tlsSecretName is required" $cfg.tlsSecretName | quote }}
+  rules:
+    - host: {{ $cfg.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "activitywatch.fullname" . }}-gui
+                port: {name: gui}
+{{- end }}
